@@ -112,8 +112,8 @@ While traditional ATP systems rely on fixed track circuits, axle counters, and R
 
 ### 1. Clone & Setup Environment
 ```bash
-git clone https://github.com/alvinxsonny/drishti-kavach.git
-cd drishti-kavach
+git clone https://github.com/MakersNeedMore-MnM/Round2-1mj23cs012.git
+cd Round2-1mj23cs012
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
