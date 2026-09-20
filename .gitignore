@@ -38,12 +38,6 @@ test_images_night/
 
 # Model Checkpoints, Pretrained Weights & Training Artifacts
 runs/
-models/
-*.pt
-*.pth
-*.onnx
-*.engine
-*.tflite
 
 # Output Images, Snapshots, Previews & Telemetry Logs
 outputs/

@@ -1,4 +1,5 @@
 import os
+import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime
@@ -11,49 +12,76 @@ try:
 except Exception:
     pass
 
+IS_WINDOWS = sys.platform.startswith("win")
+DEFAULT_BACKEND = cv2.CAP_DSHOW if IS_WINDOWS else cv2.CAP_ANY
+
 
 @contextmanager
 def suppress_stderr():
     """Suppresses low-level C++ stderr warnings during camera probing."""
+    old_stderr = None
+    null_fd = None
     try:
-        null_fd = os.open(os.devnull, os.O_RDWR)
-        old_stderr = os.dup(2)
-        os.dup2(null_fd, 2)
-        os.close(null_fd)
+        if hasattr(os, "devnull") and hasattr(os, "dup") and hasattr(os, "dup2"):
+            null_fd = os.open(os.devnull, os.O_RDWR)
+            old_stderr = os.dup(2)
+            os.dup2(null_fd, 2)
+            os.close(null_fd)
+            null_fd = None
         yield
     except Exception:
         yield
     finally:
-        try:
-            os.dup2(old_stderr, 2)
-            os.close(old_stderr)
-        except Exception:
-            pass
+        if old_stderr is not None:
+            try:
+                os.dup2(old_stderr, 2)
+                os.close(old_stderr)
+            except Exception:
+                pass
+        if null_fd is not None:
+            try:
+                os.close(null_fd)
+            except Exception:
+                pass
 
 
-def get_available_cameras(max_to_check=6):
+def probe_backend(backend, max_to_check=6):
     available = []
     with suppress_stderr():
         for i in range(max_to_check):
-            cap = cv2.VideoCapture(i)
-            if cap.isOpened():
-                ret, _ = cap.read()
-                if ret:
-                    available.append(i)
-                cap.release()
-            else:
-                break
+            try:
+                cap = cv2.VideoCapture(i, backend)
+                if cap.isOpened():
+                    ret, _ = cap.read()
+                    if ret:
+                        available.append(i)
+                    cap.release()
+            except Exception:
+                pass
+    return available
+
+
+def get_available_cameras(max_to_check=6):
+    available = probe_backend(DEFAULT_BACKEND, max_to_check)
+    if not available and IS_WINDOWS:
+        available = probe_backend(cv2.CAP_ANY, max_to_check)
     return available
 
 
 def open_camera(cam_idx):
-    cap = cv2.VideoCapture(cam_idx)
+    cap = cv2.VideoCapture(cam_idx, DEFAULT_BACKEND)
+    if not cap.isOpened() and IS_WINDOWS:
+        cap = cv2.VideoCapture(cam_idx, cv2.CAP_ANY)
     try:
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     except Exception:
         pass
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    try:
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    except Exception:
+        pass
     return cap
 
 
