@@ -37,6 +37,7 @@ test_images_night/
 *.mkv
 
 # Model Checkpoints, Pretrained Weights & Training Artifacts
+models/
 runs/
 
 # Output Images, Snapshots, Previews & Telemetry Logs
