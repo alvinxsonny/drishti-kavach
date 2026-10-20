@@ -225,7 +225,8 @@ def run_inference(
     imgsz: int = 640,
     weather_mode: str = "off",
     save_output: bool = False,
-    show_view: bool = True
+    show_view: bool = True,
+    output_dir: str = None
 ):
     video_dir = os.path.join("camera_captures", "main-videos")
     snapshot_dir = os.path.join("camera_captures", "main")
@@ -242,8 +243,88 @@ def run_inference(
         weather_mode=weather_mode
     )
 
-    # 1. Single Image Source
     valid_exts = [".jpg", ".jpeg", ".png", ".bmp", ".webp"]
+
+    # 1. Directory of Images Source
+    if os.path.isdir(source):
+        norm_source = os.path.normpath(source)
+        source_name = os.path.basename(norm_source)
+        target_out_dir = output_dir if output_dir else f"results_{source_name}"
+        os.makedirs(target_out_dir, exist_ok=True)
+
+        img_files = sorted([
+            f for f in os.listdir(source)
+            if not f.startswith(".") and any(f.lower().endswith(ext) for ext in valid_exts)
+        ])
+
+        if not img_files:
+            print(f"[!] Error: No valid image files found in directory: {source}")
+            return
+
+        print(f"\n[*] Processing directory '{source}' ({len(img_files)} images)")
+        print(f"[*] Saving results to: '{target_out_dir}'")
+
+        start_dt = datetime.now()
+        start_t = time.time()
+        detection_stats = {}
+        status_counts = {}
+        log_entries = []
+
+        for idx, fname in enumerate(img_files, 1):
+            fpath = os.path.join(source, fname)
+            frame = cv2.imread(fpath)
+            if frame is None:
+                print(f" [!] Warning: Could not read {fname}, skipping.")
+                continue
+
+            rendered, status, hazards, telemetry = engine.process_frame(
+                frame, show_hud=True, is_video_stream=False
+            )
+
+            out_fpath = os.path.join(target_out_dir, fname)
+            if fname.lower().endswith((".jpg", ".jpeg")):
+                cv2.imwrite(out_fpath, rendered, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            else:
+                cv2.imwrite(out_fpath, rendered)
+
+            status_counts[status] = status_counts.get(status, 0) + 1
+            for h in hazards:
+                detection_stats.setdefault(h.class_name, []).append(h.confidence)
+
+            print(f" [{idx:02d}/{len(img_files):02d}] {fname:<18} -> Status: {status:<9} | Hazards: {len(hazards)} | {telemetry['fps']:.1f} FPS")
+            log_entries.append(
+                f"• [{fname}] -> {status.upper()} | Hazards ({len(hazards)}) | {telemetry['fps']:.1f} FPS"
+            )
+
+            if show_view:
+                cv2.imshow("Drishti Kavach - Railway Clearance ATP", rendered)
+                if cv2.waitKey(1) & 0xFF in [ord('q'), 27]:
+                    print("[*] Processing stopped by user.")
+                    break
+
+        if show_view:
+            cv2.destroyAllWindows()
+
+        elapsed_sec = time.time() - start_t
+        end_dt = datetime.now()
+
+        save_session_report(
+            reports_dir=reports_dir,
+            source=source,
+            start_dt=start_dt,
+            end_dt=end_dt,
+            elapsed_sec=elapsed_sec,
+            total_frames=len(img_files),
+            conf_thresh=conf_thresh,
+            imgsz=imgsz,
+            log_entries=log_entries,
+            detection_stats=detection_stats,
+            status_counts=status_counts
+        )
+        print(f"\n[+] Batch processing complete! Results saved in '{target_out_dir}'.")
+        return
+
+    # 2. Single Image Source
     if os.path.isfile(source) and any(source.lower().endswith(ext) for ext in valid_exts):
         start_dt = datetime.now()
         start_t = time.time()
@@ -468,6 +549,7 @@ if __name__ == "__main__":
     parser.add_argument("--weather", type=str, default="off", choices=["off", "auto", "clahe", "dcp"], help="Weather defogging (default: off)")
     parser.add_argument("--save", action="store_true", help="Save annotated output video to camera_captures/main-videos/")
     parser.add_argument("--no-view", action="store_true", help="Headless mode without GUI window")
+    parser.add_argument("--output-dir", type=str, default=None, help="Output directory for directory batch processing (defaults to 'results_<source_folder>')")
 
     args = parser.parse_args()
 
@@ -477,6 +559,7 @@ if __name__ == "__main__":
         imgsz=args.imgsz,
         weather_mode=args.weather,
         save_output=args.save,
-        show_view=not args.no_view
+        show_view=not args.no_view,
+        output_dir=args.output_dir
     )
 
